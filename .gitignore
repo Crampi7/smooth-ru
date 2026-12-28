@@ -1,0 +1,6 @@
+/target/
+*.pdb
+/out/
+
+/Smooth-RU-Setup*.exe
+/SHA256SUMS.txt
