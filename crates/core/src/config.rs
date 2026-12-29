@@ -129,6 +129,9 @@ impl Island {
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
+    pub fn removable(self) -> bool {
+        !self.fixed() && !matches!(self, Island::Tray | Island::Capture)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

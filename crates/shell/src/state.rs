@@ -61,7 +61,7 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
-    Bar,
+    Bar(Option<Island>),
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.

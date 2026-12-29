@@ -146,6 +146,7 @@ Muted = Звук выключен
 Game = Игра
 App = Приложение
 Run as administrator = Запуск от имени администратора
+Remove from the bar = Убрать с панели
 Unpin from the bar = Открепить от панели
 Pin to the bar = Закрепить на панели
 Pin to Start = Закрепить в меню «Пуск»

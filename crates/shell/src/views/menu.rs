@@ -84,7 +84,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
-        Menu::Bar => vec![
+        Menu::Bar(target) => {
+            let mut rows = vec![
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 None,
@@ -92,7 +93,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
-        ],
+            ];
+            if let Some(widget) = target.filter(|w| w.removable() && st.cfg.bar.order.contains(w)) {
+                let hide = Act::Set(std::rc::Rc::new(move |cfg| cfg.bar.order.retain(|w| *w != widget)));
+                rows.insert(2, i(g::UNPIN, tr("Remove from the bar"), hide));
+            }
+            rows
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
@@ -166,5 +173,26 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+#[test]
+fn remove_only_the_clicked_widget() {
+    use smooth_core::config::Island::*;
+    let mut st = crate::render::demo(true, None, None);
+    st.cfg.bar.order = vec![Memory, Cpu, Disk, Network, Gear, Apps, Status, Pill, Tray, Capture];
+    let original = st.cfg.bar.order.clone();
+    for target in original.iter().copied().map(Some).chain([None]) {
+        let rows = items(&st, 1, &Menu::Bar(target));
+        let action = rows.into_iter().flatten().find(|r| matches!(r.act, Act::Set(_)));
+        if matches!(target, Some(Memory | Cpu | Disk | Network | Gear)) {
+            let Act::Set(hide) = action.unwrap().act else { panic!() };
+            let mut cfg = st.cfg.clone();
+            hide(&mut cfg);
+            hide(&mut cfg);
+            assert_eq!(cfg.bar.order, original.iter().copied().filter(|i| Some(*i) != target).collect::<Vec<_>>());
+        } else {
+            assert!(action.is_none());
+        }
     }
 }

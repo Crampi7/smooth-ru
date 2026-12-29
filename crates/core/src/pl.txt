@@ -151,6 +151,7 @@ Muted = Wyciszono
 Game = Gra
 App = Aplikacja
 Run as administrator = Uruchom jako administrator
+Remove from the bar = Usuń z paska
 Unpin from the bar = Odepnij od paska
 Pin to the bar = Przypnij do paska
 Pin to Start = Przypnij do Startu
