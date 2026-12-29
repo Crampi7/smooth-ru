@@ -105,7 +105,7 @@ fn setup_only_for_downloaded_copy() {
 pub fn prompt() -> Done {
     let path = home().join("smooth.exe");
     let replace = if path.exists() { "\n\nУстановленная копия Smooth будет заменена." } else { "" };
-    let msg = format!("Установить и запустить Smooth RU {}?\n\nЭто неофициальная сборка для Windows 11. Smooth может заменить панель задач и меню «Пуск». Запущенная копия Smooth закроется.\n\nНастройки и закреплённые приложения сохранятся. Новые версии устанавливаются вручную.\n\nПапка установки\n{}{replace}", env!("CARGO_PKG_VERSION"), home().display());
+    let msg = format!("Установить и запустить Smooth RU {}?\n\nЭто неофициальная сборка для Windows 11. Smooth может заменить панель задач и меню «Пуск». Запущенная копия Smooth закроется.\n\nНастройки и закреплённые приложения сохранятся. Проверить обновления можно в разделе «О программе».\n\nПапка установки\n{}{replace}", env!("CARGO_PKG_VERSION"), home().display());
     let decision = unsafe { MessageBoxW(None, &HSTRING::from(msg), w!("Установка Smooth RU"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) };
     if decision == IDYES {
         install()?;

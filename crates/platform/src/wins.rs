@@ -603,3 +603,28 @@ pub fn browser_transport(h: isize, cmd: crate::media::Cmd) -> bool {
     };
     unsafe { PostMessageW(Some(hwnd(h)), WM_APPCOMMAND, WPARAM(h as usize), LPARAM(action << 16)).is_ok() }
 }
+
+pub fn foreground_language() -> u16 {
+    unsafe {
+        let w = GetForegroundWindow();
+        if w.is_invalid() { return 0; }
+        let thread = GetWindowThreadProcessId(w, None);
+        if thread == 0 { return 0; }
+        windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout(thread).0 as usize as u16
+    }
+}
+
+pub fn language_code(id: u16) -> String {
+    use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME};
+    let mut buf = [0u16; 10];
+    let n = unsafe { GetLocaleInfoW(id.into(), LOCALE_SISO639LANGNAME, Some(&mut buf)) };
+    if n <= 1 { return "—".into(); }
+    String::from_utf16_lossy(&buf[..n as usize - 1]).to_ascii_uppercase()
+}
+
+#[test]
+fn keyboard_language_is_independent_of_ui() {
+    assert_eq!(language_code(0x419), "RU");
+    assert_eq!(language_code(0x409), "EN");
+    assert_eq!(language_code(0x809), "EN");
+}

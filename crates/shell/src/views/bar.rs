@@ -195,6 +195,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
+        Island::Gear if st.release.available() => Some(("Доступно обновление Smooth RU".into(), Act::Toggle(What::Settings(Page::About)))),
         Island::Gear => Some((tr("Smooth settings").into(), Act::Toggle(What::Settings(Page::Bar)))),
         Island::Wallpaper => w("Wallpaper"),
         Island::Status | Island::Apps | Island::Tray => None,
@@ -321,7 +322,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     match i {
         Island::Gear => {
-            f.add(40.0, |ui, r| ui.p.icon(g::SETTINGS, r, 18.0, c.text));
+            f.add(40.0, |ui, r| {
+                ui.p.icon(g::SETTINGS, r, 18.0, c.text);
+                if st.release.available() {
+                    ui.p.circle(r.cx() + 9.0, r.cy() - 9.0, 4.0, c.accent);
+                }
+            });
             return;
         }
         Island::Capture => {
@@ -394,6 +400,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                 }
             });
+            if stage < 3 {
+                f.add(28.0, |ui, r| ui.center(&st.language_code, r, 11.5, 600, c.text));
+            }
             let now = || smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), &now, Act::Toggle(What::Home), &mut |f| {
                 if stage == 0 {

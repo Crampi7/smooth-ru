@@ -34,6 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    InputLanguage,
+    CheckRu,
     Minute,
     Second,
     Stats,
@@ -325,6 +327,8 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.at(Tick::InputLanguage, now);
+        a.after(Tick::CheckRu, 8000);
         a.resume_timer();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -530,6 +534,21 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::CheckRu => {
+                if self.st.cfg.general.check_ru_releases && !self.run.hands_off {
+                    self.update_ru(false);
+                }
+                self.after(Tick::CheckRu, 86400000);
+            }
+            Tick::InputLanguage => {
+                let id = wins::foreground_language();
+                if id != 0 && id != self.st.layout_id {
+                    self.st.layout_id = id;
+                    self.st.language_code = wins::language_code(id);
+                    self.dirty |= topic::CLOCK;
+                }
+                self.after(Tick::InputLanguage, if self.game { 1000 } else { 350 });
+            }
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -1033,6 +1052,10 @@ impl App {
             Msg::Events(v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+            }
+            Msg::Release(status) => {
+                self.st.release = status;
+                self.dirty |= topic::VIEW;
             }
             Msg::Github(v) => {
                 st.github = v;
@@ -1881,6 +1904,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if !was.general.check_ru_releases && now.general.check_ru_releases {
+            self.later(Tick::CheckRu, 0);
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);

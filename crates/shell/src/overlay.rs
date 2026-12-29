@@ -143,6 +143,8 @@ pub struct Overlay {
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     background: Option<SpriteVisual>,
+    desktop: SpriteVisual,
+    desktop_hot: bool,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -212,6 +214,14 @@ impl Overlay {
         } else {
             None
         };
+        let desktop = c.CreateSpriteVisual()?;
+        let area = desktop_area(m.w as f32 / scale, m.h as f32 / scale, views::bar::metrics(st).strip(), st.cfg.bar.edge);
+        let line = (2.0 * scale).round().max(1.0);
+        desktop.SetSize(Vector2 { X: line, Y: (area.h * 0.55 * scale).round() })?;
+        desktop.SetOffset(Vector3 { X: (area.cx() * scale - line / 2.0).round(), Y: ((area.y + area.h * 0.225) * scale).round(), Z: 0.0 })?;
+        desktop.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(st.pal.text))?)?;
+        desktop.SetOpacity(0.38)?;
+        root.Children()?.InsertAtTop(&desktop)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
@@ -224,6 +234,8 @@ impl Overlay {
             _target: target,
             bars,
             background,
+            desktop,
+            desktop_hot: false,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -610,10 +622,31 @@ impl Overlay {
             rect(0.0, y, self.ctx.w, h)
         })
     }
+    fn desktop_area(&self, st: &State) -> Option<Rect> {
+        (self.side == Side::Here && !self.kept_off).then(||
+            desktop_area(self.ctx.w, self.ctx.h, views::bar::metrics(st).strip(), st.cfg.bar.edge))
+    }
+    pub fn desktop_hit(&self, st: &State, x: f32, y: f32) -> bool {
+        self.desktop_area(st).is_some_and(|r| r.contains(x, y))
+    }
+    pub fn desktop_hover(&mut self, on: bool) {
+        let opacity = if on { 1.0 } else { 0.38 };
+        if std::mem::replace(&mut self.desktop_hot, on) != on {
+            let _ = self.desktop.SetOpacity(opacity);
+        }
+    }
+
     /// The opaque strip owns its gaps too. Transparent gaps still belong to the desktop.
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
+        let corner = self.desktop_area(st);
+        if corner.is_none() { self.desktop_hover(false); }
+        let _ = self.desktop.SetIsVisible(corner.is_some());
+        if let Some(area) = corner {
+            let r = px(area, k);
+            v.push((r.x as i32, r.y as i32, self.m.w, r.bottom() as i32, 0));
+        }
         if let Some(band) = self.band(st) {
             let r = px(band, k);
             v.push((0, r.y as i32, self.m.w, r.bottom() as i32, 0));
@@ -993,5 +1026,24 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+    }
+}
+
+fn desktop_area(w: f32, h: f32, height: f32, edge: Edge) -> Rect {
+    let width = crate::layout::MARGIN;
+    rect(w - width, if edge == Edge::Top { 0.0 } else { h - height }, width, height)
+}
+
+#[test]
+fn desktop_corner_follows_bar_and_excludes_clock() {
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let (w,h) = (1920.0 / scale, 1080.0 / scale);
+        for edge in [Edge::Top, Edge::Bottom] {
+            let r = desktop_area(w,h,48.0,edge);
+            let y = if edge == Edge::Bottom { h - 1.0 / scale } else { 0.0 };
+            assert!(r.contains(w - 1.0 / scale, y));
+            assert!(!r.contains(w - 9.0, y));
+            assert!(!r.contains(w - 1.0, h / 2.0));
+        }
     }
 }

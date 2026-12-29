@@ -20,6 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
+    Desktop(isize),
     None,
     /// Pressed on a place; it counts when released on the same one.
     Press {
@@ -191,7 +192,7 @@ impl App {
                 let i = *i;
                 self.drag_island(n, i, x);
             }
-            Grab::Window => {}
+            Grab::Window | Grab::Desktop(_) => {}
         }
     }
 
@@ -256,6 +257,8 @@ impl App {
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
+        let corner = hit.is_none() && at.is_some_and(|(x,y)| self.screens[n].desktop_hit(&self.st, x, y));
+        self.screens[n].desktop_hover(corner);
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         let resize = matches!((hit, at), (Some((_, Slot::Bar(i), _)), Some((x, _))) if self.resize_edge(n, i, x).is_some());
@@ -385,6 +388,11 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else {
+            if button == Button::Left && self.screens[n].desktop_hit(&self.st, x, y) {
+                win::capture(Some(h));
+                self.grab = Grab::Desktop(h);
+                return;
+            }
             if self.screens[n].band(&self.st).is_some_and(|r| r.contains(x, y)) {
                 if button == Button::Right {
                     self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
@@ -467,6 +475,18 @@ impl App {
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
         match grab {
+            Grab::Desktop(start) if start == h && button == Button::Left
+                && self.screens[n].desktop_hit(&self.st, x, y)
+                && self.screens[n].hit(&self.st, x, y).is_none() => {
+                if self.shown.panel.is_some() { self.close(false); }
+                use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+                use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
+                unsafe {
+                    if let Ok(shell) = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_ALL) {
+                        let _ = shell.ToggleDesktop();
+                    }
+                }
+            }
             Grab::Press { win, slot, place, label, button: b, x: px, y: py, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
@@ -541,7 +561,7 @@ impl App {
     /// The button was released where we could not see it.
     pub fn let_go(&mut self) {
         match std::mem::replace(&mut self.grab, Grab::None) {
-            Grab::None => {}
+            Grab::None | Grab::Desktop(_) => {}
             Grab::Press { win, slot, place, .. } => {
                 if let Some(n) = self.index(win) {
                     self.squeeze(n, slot, false);

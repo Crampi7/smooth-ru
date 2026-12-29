@@ -467,14 +467,29 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("Smooth RU never checks for updates. Weather, subscribed calendars and GitHub activity use the network when enabled. Web searches open in your browser."));
+            l.note("Проверка версий обращается к GitHub по кнопке или с вашего разрешения. Погода, календари и активность GitHub используют сеть, если включены. Веб-поиск открывается в браузере.");
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
             l.section("Smooth RU");
             let title = format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"));
             l.note(&title);
-            l.note(tr("This independent build does not check for or install updates. New versions are installed manually."));
+            use crate::update::Status;
+            match &st.release {
+                Status::Checking => l.note("Проверяем выпуски на GitHub…"),
+                Status::Downloading => l.note("Скачиваем и проверяем установщик…"),
+                Status::Ready(v) => l.button(&format!("Доступна версия {}", v.tag), "Установщик запросит подтверждение", "Обновить", Act::UpdateRu),
+                other => {
+                    let msg = match other {
+                        Status::Current => "Установлена последняя версия",
+                        Status::Started => "Установщик запущен",
+                        Status::Error(e) => *e,
+                        _ => "Выпуски Crampi7/smooth-ru на GitHub",
+                    };
+                    l.button("Обновления Smooth RU", msg, "Проверить", Act::UpdateRu);
+                }
+            }
+            l.toggle("Проверять новые версии", "При запуске и раз в сутки. Установка вручную", cfg.general.check_ru_releases, |c| c.general.check_ru_releases ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

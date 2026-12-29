@@ -212,6 +212,7 @@ pub enum Act {
     Autostart(bool),
     ClaudeSetup,
     ColorPicker,
+    UpdateRu,
     Quit,
     RestartExplorer,
 }
@@ -301,6 +302,9 @@ pub struct State {
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
+    pub release: crate::update::Status,
+    pub layout_id: u16,
+    pub language_code: String,
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
@@ -396,6 +400,9 @@ impl State {
             cfg,
             look,
             accent,
+            release: crate::update::Status::Idle,
+            layout_id: 0,
+            language_code: String::new(),
             now,
             user: String::new(),
             apps: vec![],
