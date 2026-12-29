@@ -591,3 +591,15 @@ mod tests {
         assert!(!overlay_style(WS_EX_TOPMOST));
     }
 }
+
+/// Send only to the browser, never to the system-wide current player.
+pub fn browser_transport(h: isize, cmd: crate::media::Cmd) -> bool {
+    use crate::media::Cmd;
+    let action = match cmd {
+        Cmd::Next => 11,
+        Cmd::Prev => 12,
+        Cmd::Toggle => 14,
+        _ => return false,
+    };
+    unsafe { PostMessageW(Some(hwnd(h)), WM_APPCOMMAND, WPARAM(h as usize), LPARAM(action << 16)).is_ok() }
+}

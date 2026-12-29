@@ -125,6 +125,32 @@ impl App {
             }
 
             Act::Media(c) => {
+                let fallback = self.st.browser_fallback();
+                let unsupported = self.st.track.as_ref().is_some_and(|t| {
+                    media::yandex_browser(&t.app) && (c == media::Cmd::Prev && !t.can_prev || c == media::Cmd::Next && !t.can_next)
+                });
+                if fallback || unsupported {
+                    let player = self.st.players.iter().filter(|p| media::yandex_browser(&p.app)).max_by_key(|p| p.playing);
+                    let targeted = player.and_then(|p| {
+                        let button = match c {
+                            media::Cmd::Next if p.can_next => media::Button::Next,
+                            media::Cmd::Prev if p.can_prev => media::Button::Previous,
+                            media::Cmd::Toggle if p.can_play_pause && p.playing => media::Button::Pause,
+                            media::Cmd::Toggle if p.can_play_pause => media::Button::Play,
+                            _ => return None,
+                        };
+                        Some(media::Cmd::Preview(p.key, button))
+                    });
+                    let sent = match targeted {
+                        Some(cmd) => self.to.media.send(cmd).is_ok(),
+                        None => self.st.browser_window().is_some_and(|w| wins::browser_transport(w.hwnd, c)),
+                    };
+                    if sent && fallback && c == media::Cmd::Toggle {
+                        self.st.browser_paused = !self.st.browser_paused;
+                        self.dirty |= topic::MEDIA;
+                    }
+                    return;
+                }
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {

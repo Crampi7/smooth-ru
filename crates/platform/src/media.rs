@@ -206,12 +206,17 @@ fn select_source(playing: &[bool], current: Option<usize>, picked: Option<usize>
         .or_else(|| (!playing.is_empty()).then_some(0))
 }
 
+pub fn yandex_browser(app: &str) -> bool {
+    let lower = app.to_ascii_lowercase();
+    lower.contains("yandex") && !lower.contains("music") || lower == "browser.exe"
+}
+
 fn display_title(title: &str, app: &str, playing: bool) -> String {
     if !title.trim().is_empty() || !playing {
         return title.trim().to_owned();
     }
     let lower = app.to_ascii_lowercase();
-    if lower.contains("yandex") && !lower.contains("music") || lower == "browser.exe" {
+    if yandex_browser(app) {
         return "Яндекс Браузер".into();
     }
     for (id, label) in [("brave", "Brave"), ("chrome", "Chrome"), ("msedge", "Edge"), ("firefox", "Firefox")] {

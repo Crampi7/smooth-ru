@@ -291,7 +291,6 @@ pub enum Pill {
     Code,
     Timer,
     Media,
-    BrowserAudio,
     Next(usize),
     Idle,
 }
@@ -321,6 +320,7 @@ pub struct State {
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
+    pub browser_paused: bool,
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
@@ -411,6 +411,7 @@ impl State {
             shortcuts: vec![],
             icons: Default::default(),
             wanted: Default::default(),
+            browser_paused: false,
             track: None,
             players: vec![],
             cover: None,
@@ -542,6 +543,27 @@ impl State {
             own
         }
     }
+    pub fn browser_window(&self) -> Option<&os::wins::Win> {
+        self.wins.iter().find(|w| os::audio::yandex_path(&w.exe))
+    }
+
+    pub fn browser_fallback(&self) -> bool {
+        (self.sound.yandex_browser || self.browser_paused && self.browser_window().is_some())
+            && !self.track.as_ref().is_some_and(|t| t.playing || os::media::yandex_browser(&t.app))
+    }
+
+    pub fn player(&self) -> Option<std::borrow::Cow<'_, os::media::Track>> {
+        if !self.browser_fallback() {
+            return self.track.as_ref().map(std::borrow::Cow::Borrowed);
+        }
+        Some(std::borrow::Cow::Owned(os::media::Track {
+            app: self.browser_window().map_or_else(|| "browser.exe".into(), |w| w.exe.clone()),
+            title: "Яндекс Браузер".into(), artist: String::new(), cover: None,
+            playing: !self.browser_paused, position: 0.0, duration: 0.0, at: Instant::now(),
+            can_next: true, can_prev: true, can_seek: false, sources: 1,
+        }))
+    }
+
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
@@ -555,8 +577,8 @@ impl State {
             Pill::Timer
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
-        } else if self.sound.yandex_browser {
-            Pill::BrowserAudio
+        } else if self.browser_fallback() {
+            Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
         } else if !self.busy_agents().is_empty() {

@@ -217,6 +217,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
+        "yandex-home" => {
+            st.track = None;
+            st.sound.yandex_browser = true;
+            st.sound.sessions = vec![os::audio::Session {
+                exe: r"C:\Yandex\YandexBrowser\Application\browser.exe".into(),
+                playing: true, muted: false, volume: 0.58,
+            }];
+            What::Home
+        }
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),

@@ -61,6 +61,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let at = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
         order.insert((at + 1).min(order.len()), Island::Capture);
     }
+    if !st.cfg.look.greeting && matches!(st.pill(), crate::state::Pill::Idle) && !matches!(grown, Some((Island::Pill, _))) {
+        order.retain(|i| *i != Island::Pill);
+    }
     order.sort_by_key(|i| st.cfg.bar.anchor(*i));
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
@@ -226,6 +229,27 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    #[test]
+    #[ignore = "local timing benchmark"]
+    fn measure_bar_layout() {
+        let sh = shared();
+        let mut st = crowd();
+        for w in [1280., 1920.] {
+            let (mut ctx, _) = screen(w, 1080.);
+            let mut runs = Vec::new();
+            for _ in 0..7 {
+                let start = std::time::Instant::now();
+                for n in 0..5000 {
+                    st.stats.cpu = (n % 101) as f32 / 100.;
+                    std::hint::black_box(islands(&st, &sh, &mut ctx, None));
+                }
+                runs.push(start.elapsed() / 5000);
+            }
+            runs.sort();
+            println!("{w}: {:?} per layout", runs[3]);
+        }
+    }
+
     fn crowd() -> State {
         use Island::*;
         use smooth_core::stash::{Picture, StashKind};
@@ -444,11 +468,26 @@ mod tests {
     }
 
     #[test]
+    fn idle_greeting_disappears_and_music_returns() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        assert!(st.cfg.look.greeting);
+        assert!(islands(&st, &sh, &mut ctx, None).iter().any(|i| i.0 == Island::Pill));
+        st.cfg.look.greeting = false;
+        for playing in [false, true, false] {
+            st.sound.yandex_browser = playing;
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(v.iter().any(|i| i.0 == Island::Pill), playing);
+        }
+    }
+
+    #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
             for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
-                let (mut ctx, st) = screen(w, h);
+                let (mut ctx, mut st) = screen(w, h);
+                st.sound.yandex_browser = true;
                 let v = islands(&st, &sh, &mut ctx, grown);
                 assert!(v.iter().any(|i| i.0 == Island::Pill));
                 if let Some((i, s)) = grown {
@@ -516,6 +555,7 @@ mod tests {
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;
+        st.sound.yandex_browser = true;
         st.cfg.bar.order = Island::ALL.to_vec();
         st.cfg.bar.anchors.clear();
         for w in [1920.0, 1366.0, 1080.0, 800.0] {

@@ -891,6 +891,9 @@ impl App {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
+                    if s.yandex_browser && !st.sound.yandex_browser {
+                        st.browser_paused = false;
+                    }
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                 }
@@ -1275,6 +1278,7 @@ impl App {
         let list = self.lister.list();
         let browser = |v: &[wins::Win]| v.iter().any(|w| audio::yandex_path(&w.exe));
         let present = browser(&list);
+        if !present { self.st.browser_paused = false; }
         if present != browser(&self.st.wins) {
             let _ = self.to.audio.send(audio::Cmd::Browser(present));
         }

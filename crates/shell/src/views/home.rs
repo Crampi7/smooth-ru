@@ -41,7 +41,7 @@ fn agenda_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
+    if st.browser_fallback() || h.media && st.track.is_some() {
         y += 136.0 + 10.0;
     }
     if h.timer {
@@ -71,7 +71,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if h.media && st.track.is_some() {
+    if st.browser_fallback() || h.media && st.track.is_some() {
         media(ui, a.cut_top(136.0));
         a.cut_top(10.0);
     }
@@ -123,12 +123,12 @@ pub fn draw(ui: &mut Ui) {
 
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let Some(t) = &st.track else { return };
+    let Some(t) = st.player() else { return };
     let tint = music_color(st);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(104.0).center(104.0, 104.0);
-    match &st.cover {
+    match st.cover.as_ref().filter(|_| !st.browser_fallback()) {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
             ui.p.fill(cover, 13.0, c.track);
@@ -140,32 +140,39 @@ fn media(ui: &mut Ui, r: Rect) {
     a.cut_right(8.0);
     let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
     let owner = smooth_core::tasks::media_owner(&t.app, windows);
-    let session = st.sound.sessions.iter().find(|s| !s.exe.is_empty() && (s.exe.eq_ignore_ascii_case(&t.app)
-        || owner.is_some_and(|id| st.wins.iter().any(|w| st.owner.get(&w.hwnd).is_some_and(|k| k == id) && w.exe.eq_ignore_ascii_case(&s.exe)))));
-    let (value, slide, label) = match session {
-        Some(s) => (if s.muted { 0.0 } else { s.volume }, Slide::App(s.exe.clone()), smooth_platform::util::file_stem(&s.exe)),
-        None => (if st.sound.muted { 0.0 } else { st.sound.volume }, Slide::Volume, "Windows".to_owned()),
+    let browser = smooth_platform::media::yandex_browser(&t.app);
+    let session = if browser {
+        st.sound.sessions.iter().filter(|s| smooth_platform::audio::yandex_path(&s.exe)).max_by_key(|s| s.playing)
+    } else {
+        st.sound.sessions.iter().find(|s| !s.exe.is_empty() && (s.exe.eq_ignore_ascii_case(&t.app)
+        || owner.is_some_and(|id| st.wins.iter().any(|w| st.owner.get(&w.hwnd).is_some_and(|k| k == id) && w.exe.eq_ignore_ascii_case(&s.exe)))))
     };
-    let line = rect(vol.x, vol.y, vol.w, vol.h - 22.0);
-    let track = line.center(5.0, line.h - 12.0);
-    let y = track.bottom() - value.clamp(0.0, 1.0) * track.h;
-    ui.p.fill(track, 2.5, c.track);
-    ui.p.fill(rect(track.x, y, track.w, track.bottom()-y), 2.5, tint);
-    ui.p.circle(track.cx(), y, 5.5, c.text);
-    ui.center(&format!("{}%", (value * 100.0).round() as u32), rect(vol.x-4.0, vol.bottom()-20.0, vol.w+8.0, 18.0), 10.5, 600, c.dim);
-    let name = format!("{} · {label}", tr("Volume"));
-    let v = ui.spot(line, &name, 0.0, Act::Slide(slide));
-    v.role = Role::Slider;
-    v.value = value;
-    v.tip = Some(name);
-    v.glow = None;
+    if !browser || session.is_some() {
+        let (value, slide, label) = match session {
+            Some(s) => (if s.muted { 0.0 } else { s.volume }, Slide::App(s.exe.clone()), smooth_platform::util::file_stem(&s.exe)),
+            None => (if st.sound.muted { 0.0 } else { st.sound.volume }, Slide::Volume, "Windows".to_owned()),
+        };
+        let line = rect(vol.x, vol.y, vol.w, vol.h - 22.0);
+        let track = line.center(5.0, line.h - 12.0);
+        let y = track.bottom() - value.clamp(0.0, 1.0) * track.h;
+        ui.p.fill(track, 2.5, c.track);
+        ui.p.fill(rect(track.x, y, track.w, track.bottom()-y), 2.5, tint);
+        ui.p.circle(track.cx(), y, 5.5, c.text);
+        ui.center(&format!("{}%", (value * 100.0).round() as u32), rect(vol.x-4.0, vol.bottom()-20.0, vol.w+8.0, 18.0), 10.5, 600, c.dim);
+        let name = format!("{} · {label}", tr("Volume"));
+        let v = ui.spot(line, &name, 0.0, Act::Slide(slide));
+        v.role = Role::Slider;
+        v.value = value;
+        v.tip = Some(name);
+        v.glow = None;
+    }
     let mut top = a.cut_top(44.0);
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
     }
     ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
+    ui.text(if browser && t.artist.is_empty() { tr("Music") } else if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
@@ -186,7 +193,7 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
     use smooth_platform::media::Cmd;
-    transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    transport_keys(ui, keys, t.playing, (t.can_prev || smooth_platform::media::yandex_browser(&t.app)).then_some(Cmd::Prev), Some(Cmd::Toggle), (t.can_next || smooth_platform::media::yandex_browser(&t.app)).then_some(Cmd::Next));
 }
 
 pub(super) fn transport_keys(

@@ -181,9 +181,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::BrowserAudio => ("Яндекс Браузер".into(), Act::Toggle(What::Quick(Quick::Main))),
             Pill::Media => {
-                let t = st.track.as_ref()?;
+                let t = st.player()?;
                 let label = if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) };
                 (label, Act::Toggle(What::Home))
             }
@@ -320,7 +319,6 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
-    let day = Date::of(st.now);
     match i {
         Island::Gear => {
             f.add(40.0, |ui, r| ui.p.icon(g::SETTINGS, r, 18.0, c.text));
@@ -349,7 +347,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Status => {
             let stage = ctx.fit.stage(st, i);
             f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+            let day = Date::of(st.now);
+            let chunk = |f: &mut Flow, label: &str, detail: &dyn Fn() -> String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
@@ -359,11 +358,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
-                    s.detail = detail;
+                    s.detail = detail();
                 }
             };
             if let Some(w) = st.weather.as_ref().filter(|_| stage < 3) {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+                chunk(f, tr("Weather"), &|| degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     if stage < 2 {
                         f.gap(5.0);
@@ -371,8 +370,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+            let now = || format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+            chunk(f, tr("Quick settings"), &now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
                     f.gap(7.0);
@@ -395,8 +394,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                 }
             });
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
+            let now = || smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
+            chunk(f, tr("Home"), &now, Act::Toggle(What::Home), &mut |f| {
                 if stage == 0 {
                     f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
                     f.gap(7.0);
@@ -414,7 +413,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         if i == Island::Memory {
             gauge(f, st.stats.mem_used as f32 / st.stats.mem_total.max(1) as f32, g::MEMORY);
         } else {
-            let d = st.stats.disks.first().cloned().unwrap_or_default();
+            let empty = Default::default();
+            let d = st.stats.disks.first().unwrap_or(&empty);
             gauge(f, if st.cfg.bar.disk == DiskShows::Activity { d.busy } else if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 }, g::DISK);
         }
         f.gap((f.h - 24.0) / 2.0);
@@ -453,7 +453,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
         }
         Island::Disk => {
-            let d = st.stats.disks.first().cloned().unwrap_or_default();
+            let empty = Default::default();
+            let d = st.stats.disks.first().unwrap_or(&empty);
             match st.cfg.bar.disk {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
@@ -529,6 +530,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Github => {
+            let day = Date::of(st.now);
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
@@ -550,9 +552,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(10.0);
                 return;
             }
-            for (id, _) in st.screen.top(day, if stage == 0 { 3 } else { 0 }) {
-                f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
-                f.gap(3.0);
+            let day = Date::of(st.now);
+            if stage == 0 {
+                for (id, _) in st.screen.top(day, 3) {
+                    f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
+                    f.gap(3.0);
+                }
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
@@ -677,7 +682,7 @@ pub fn greeting(st: &State) -> String {
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
-    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
+    st.cover.as_ref().filter(|_| !st.browser_fallback()).and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
 
 /// Where the picture of a screenshot sits in the pill.
@@ -697,7 +702,7 @@ fn pill(f: &mut Flow, st: &State, stage: u8) {
             Pill::Media => g::PLAY,
             Pill::Toast => g::BELL,
             Pill::Timer => g::TIMER,
-            Pill::Volume | Pill::BrowserAudio => volume_glyph(st),
+            Pill::Volume => volume_glyph(st),
             Pill::Agents => g::CODE,
             Pill::Code => g::KEY,
             Pill::Next(_) => g::CALENDAR,
@@ -747,19 +752,12 @@ fn pill(f: &mut Flow, st: &State, stage: u8) {
             });
             f.gap(18.0);
         }
-        Pill::BrowserAudio => {
-            f.gap(15.0);
-            f.add(23.0, |ui, r| ui.p.icon(volume_glyph(st), r, 16.0, c.accent));
-            f.gap(8.0);
-            f.text("Яндекс Браузер", 13.0, 600, c.text);
-            f.gap(16.0);
-        }
         Pill::Media => {
-            let Some(t) = &st.track else { return };
+            let Some(t) = st.player() else { return };
             f.gap(8.0);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
-                match &st.cover {
+                match st.cover.as_ref().filter(|_| !st.browser_fallback()) {
                     Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
@@ -786,9 +784,9 @@ fn pill(f: &mut Flow, st: &State, stage: u8) {
             }
             use smooth_platform::media::Cmd;
             for (glyph, label, cmd, enabled) in [
-                (g::PREV, tr("Previous"), Cmd::Prev, t.can_prev),
+                (g::PREV, tr("Previous"), Cmd::Prev, (t.can_prev || smooth_platform::media::yandex_browser(&t.app))),
                 (if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, Cmd::Toggle, true),
-                (g::NEXT, tr("Next"), Cmd::Next, t.can_next),
+                (g::NEXT, tr("Next"), Cmd::Next, (t.can_next || smooth_platform::media::yandex_browser(&t.app))),
             ] {
                 f.add(29.0, |ui, r| {
                     let q = r.center(29.0, 30.0);
@@ -959,4 +957,15 @@ mod tests {
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
     }
+}
+
+#[test]
+fn browser_opens_player_without_metadata() {
+    let mut st = crate::render::demo(true, None, None);
+    st.code = None;
+    st.track = None;
+    st.sound.yandex_browser = true;
+    assert!(matches!(st.pill(), Pill::Media));
+    assert!(matches!(whole(&st, Island::Pill), Some((_, Act::Toggle(What::Home)))));
+    assert_eq!(st.player().unwrap().title, "Яндекс Браузер");
 }

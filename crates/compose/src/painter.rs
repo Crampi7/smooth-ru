@@ -48,7 +48,18 @@ pub struct Shared {
 }
 
 /// The size of a line of text, by its text, size and weight.
-type Widths = HashMap<(String, u32, u16), (f32, f32)>;
+// Bucket by font so a cache hit can borrow the caller's text.
+#[derive(Default)]
+struct Widths {
+    fonts: HashMap<(u32, u16), HashMap<String, (f32, f32)>>,
+    count: usize,
+}
+impl Widths {
+    fn clear(&mut self) {
+        self.fonts.clear();
+        self.count = 0;
+    }
+}
 
 impl Shared {
     pub(crate) fn new(factory: &ID2D1Factory1) -> Result<Self> {
@@ -121,19 +132,23 @@ impl Shared {
     }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
-        let key = (text.to_string(), (size * 100.0) as u32, weight);
-        if let Some(m) = self.widths.borrow().get(&key).filter(|_| wrap.is_none()) {
-            return *m;
+        let key = ((size * 100.0) as u32, weight);
+        let cache = wrap.is_none() && text.len() <= 512;
+        if cache {
+            if let Some(m) = self.widths.borrow().fonts.get(&key).and_then(|bucket| bucket.get(text)) {
+                return *m;
+            }
         }
         let mut m = DWRITE_TEXT_METRICS::default();
         let Ok(()) = self.layout(text, size, weight, wrap).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return (0.0, 0.0) };
         let out = (m.widthIncludingTrailingWhitespace, m.height);
-        if wrap.is_none() {
+        if cache {
             let mut w = self.widths.borrow_mut();
-            if w.len() > 2000 {
+            if w.count >= 2000 {
                 w.clear();
             }
-            w.insert(key, out);
+            w.fonts.entry(key).or_default().insert(text.to_owned(), out);
+            w.count += 1;
         }
         out
     }

@@ -242,6 +242,7 @@ Calm = Плавный
 Speed = Скорость
 Relaxed = Медленно
 Snappy = Быстро
+Show greeting on the bar = Показывать приветствие на панели
 Scroll long titles = Прокручивать длинные названия
 Colour from the album cover = Брать цвет с обложки альбома
 Animation effects are switched off in Windows, so everything appears at once here too. = В Windows отключена анимация. В Smooth элементы тоже появляются мгновенно.

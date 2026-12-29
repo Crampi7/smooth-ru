@@ -223,6 +223,7 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
+            l.toggle(tr("Show greeting on the bar"), "", cfg.look.greeting, |c| c.look.greeting ^= true);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.pick(

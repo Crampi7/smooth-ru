@@ -151,7 +151,7 @@ fn sessions(d: &IMMDevice) -> Vec<Session> {
 
 /// Runs until the sender is dropped.
 fn browser_audio(s: &Session) -> bool {
-    if !s.playing || s.muted || s.volume <= 0.0 { return false; }
+    if !s.playing || s.muted { return false; }
     yandex_path(&s.exe)
 }
 pub fn yandex_path(exe: &str) -> bool {
@@ -167,6 +167,8 @@ fn yandex_browser_is_not_music_or_an_idle_session() {
     s.playing = false;
     assert!(!browser_audio(&s));
     s.playing = true;
+    s.volume = 0.0;
+    assert!(browser_audio(&s)); // Keep the slider available to raise the volume.
     s.muted = true;
     assert!(!browser_audio(&s));
     s.muted = false;
