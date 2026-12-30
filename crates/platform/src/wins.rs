@@ -157,6 +157,53 @@ impl Lister {
     }
 }
 
+pub fn start_host(path: &str) -> bool {
+    path.rsplit('\\').next().is_some_and(|exe| {
+        exe.eq_ignore_ascii_case("StartMenuExperienceHost.exe") ||
+            (exe.eq_ignore_ascii_case("SearchHost.exe") && path.to_ascii_lowercase().contains(r"\windows\systemapps\"))
+    })
+}
+
+/// Windows keeps the Start process alive and may cloak its window between uses.
+/// Do not rely on a localized caption, the game executable or its display mode.
+pub fn native_start_visible() -> bool {
+    unsafe extern "system" fn inspect(h: HWND, param: LPARAM) -> BOOL {
+        unsafe {
+            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || cloaked(h) {
+                return true.into();
+            }
+            if class(h) != "Windows.UI.Core.CoreWindow" {
+                return true.into();
+            }
+            if process_path(pid(h)).is_some_and(|p| start_host(&p) && !p.to_ascii_lowercase().ends_with("searchhost.exe")) {
+                *(param.0 as *mut bool) = true;
+                return false.into();
+            }
+            true.into()
+        }
+    }
+    let mut found = false;
+    unsafe {
+        // Packaged foreground surfaces may not be enumerated as desktop windows.
+        let front = GetForegroundWindow();
+        if !front.is_invalid() && IsWindowVisible(front).as_bool() && !IsIconic(front).as_bool()
+            && !cloaked(front) && process_path(pid(front)).is_some_and(|p| start_host(&p)) {
+            return true;
+        }
+        let _ = EnumWindows(Some(inspect), LPARAM(&mut found as *mut bool as isize));
+    }
+    found
+}
+
+#[test]
+fn start_host_only_matches_the_shell_menu() {
+    assert!(start_host(r"C:\Windows\SystemApps\Start\StartMenuExperienceHost.EXE"));
+    assert!(start_host(r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe"));
+    for other in ["Start.exe", "SearchHost.exe", "GameStartMenuExperienceHost.exe", "explorer.exe"] {
+        assert!(!start_host(other));
+    }
+}
+
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }

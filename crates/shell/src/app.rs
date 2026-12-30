@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    StartGuard,
     InputLanguage,
     CheckRu,
     Minute,
@@ -143,6 +144,7 @@ pub struct App {
     pub st: State,
     pub motion: Motion,
     pub run: Run,
+    start_checks: usize,
     pub link: Link,
     rx: Receiver<Msg>,
     host: isize,
@@ -275,6 +277,7 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             turned: 0,
+            start_checks: 0,
             grab: crate::input::Grab::None,
             focus_tray: false,
             focus: None,
@@ -534,6 +537,7 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::StartGuard => self.check_start_conflict(),
             Tick::CheckRu => {
                 if self.st.cfg.general.check_ru_releases && !self.run.hands_off {
                     self.update_ru(false);
@@ -949,7 +953,12 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.tray_foreground(false);
+                if self.panel() == Some(&What::Start) {
+                    self.check_start_conflict();
+                }
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -1520,7 +1529,27 @@ impl App {
     }
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
+    fn check_start_conflict(&mut self) {
+        if self.panel() != Some(&What::Start) { return; }
+        if wins::native_start_visible() {
+            // Leave focus with Windows. Never send Escape to the game.
+            self.close(false);
+        } else if self.start_checks > 0 {
+            self.start_checks -= 1;
+            self.after(Tick::StartGuard, [700, 320, 140][self.start_checks]);
+        }
+    }
+
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if what == What::Start && !self.run.hands_off {
+            if wins::native_start_visible() {
+                if self.panel() == Some(&What::Start) { self.close(false); }
+                return;
+            }
+            // Explorer may show Start after the key hook has returned.
+            self.start_checks = 3;
+            self.later(Tick::StartGuard, 50);
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -1640,6 +1669,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.cancel(Tick::StartGuard);
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
@@ -2080,5 +2110,46 @@ fn desktop_click_roundtrip() -> Result<()> {
     println!("minimized {}, restored {}", minimized.len(), restored);
     assert!(!minimized.is_empty());
     assert_eq!(restored, minimized.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "interactive Windows desktop only: briefly opens the Windows Start menu"]
+fn start_conflict_roundtrip() -> Result<()> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    assert!(std::env::var_os("SMOOTH_TEST").is_some() && std::env::var_os("SMOOTH_HOME").is_some());
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
+    let _queue = unsafe { CreateDispatcherQueueController(DispatcherQueueOptions {
+        dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA
+    })? };
+    unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
+    let mut app = App::new(Run { trial: true, hands_off: true, standard_bar: false, screens: 1 })?;
+    app.refresh(topic::ALL);
+    assert!(!wins::native_start_visible());
+    app.open(What::Start, None, None);
+    assert_eq!(app.panel(), Some(&What::Start));
+    let key = |vk, flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 {
+        ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() }
+    }};
+    let esc = [key(VK_ESCAPE, Default::default()), key(VK_ESCAPE, KEYEVENTF_KEYUP)];
+    let chord = [key(VK_CONTROL, Default::default()), esc[0], esc[1], key(VK_CONTROL, KEYEVENTF_KEYUP)];
+    assert!(!keys::busy());
+    assert_eq!(unsafe { SendInput(&chord, size_of::<INPUT>() as i32) }, 4);
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(50));
+        if wins::native_start_visible() { break; }
+    }
+    assert!(wins::native_start_visible());
+    app.tick(Tick::StartGuard);
+    assert!(app.panel().is_none());
+    app.run.hands_off = false;
+    app.open(What::Start, None, None);
+    assert!(app.panel().is_none());
+    let front = util::hwnd(wins::foreground());
+    if util::process_path(wins::pid(front)).is_some_and(|p| wins::start_host(&p)) {
+        unsafe { SendInput(&esc, size_of::<INPUT>() as i32); }
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!wins::native_start_visible());
     Ok(())
 }
