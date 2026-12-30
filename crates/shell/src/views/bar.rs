@@ -635,6 +635,10 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
+            let count = st.badges.values().filter(|id| **id == t.id).count();
+            let (icon, draw) = if st.cfg.alerts.badges && !on && (alert || count > 0) {
+                (icon.inset(-4.0, -4.0), Drawn::Badged(Box::new(draw), count))
+            } else { (icon, draw) };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
                 let w = if on {
@@ -657,7 +661,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     }
     if n < tasks.len() {
         f.add(m.slot, |ui, r| {
-            let alert = tasks[n..].iter().any(|t| st.alert(t));
+            let alert = tasks[n..].iter().any(|t| st.alert(t) || st.badges.values().any(|id| *id == t.id));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });

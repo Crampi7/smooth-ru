@@ -343,6 +343,7 @@ pub struct State {
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
+    pub badges: HashMap<u32, String>,
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
@@ -435,6 +436,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            badges: HashMap::new(),
             notes: vec![],
             notes_denied: false,
             toast: None,
@@ -610,6 +612,18 @@ impl State {
             waiting
         }
     }
+    pub fn note_badge(&mut self, n: &os::notify::Note) {
+        if n.id == 0 || !self.cfg.alerts.badges || self.cfg.alerts.do_not_disturb || self.cfg.alerts.muted.contains(&n.aumid) { return; }
+        let sender = self.sender(n);
+        let id = self.tasks.iter().find(|t| t.id.eq_ignore_ascii_case(&sender)
+            || t.windows.iter().any(|h| self.wins.iter().any(|w| w.hwnd == *h && !n.aumid.is_empty() && w.aumid.eq_ignore_ascii_case(&n.aumid))))
+            .or_else(|| self.tasks.iter().find(|t| !n.app.is_empty() && self.app_name(&t.id).eq_ignore_ascii_case(&n.app)))
+            .map_or(sender.as_str(), |t| t.id.as_str());
+        if !id.is_empty() && self.owner.get(&self.active).is_none_or(|a| a != id) {
+            self.badges.insert(n.id, id.to_owned());
+        }
+    }
+
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
@@ -673,4 +687,24 @@ mod tests {
         }
         assert!(st.agenda(d.add(2)).is_empty());
     }
+}
+
+#[test]
+fn badges_ignore_duplicates_active_and_muted_apps() {
+    let mut st = crate::render::demo(true, None, None);
+    st.badges.clear();
+    let mut note = st.notes[0].clone();
+    note.id = 42;
+    note.aumid = st.owner[&41].clone();
+    st.note_badge(&note);
+    st.note_badge(&note);
+    assert_eq!(st.badges.len(), 1);
+    assert_eq!(st.badges[&42], st.owner[&41]);
+    st.active = 41;
+    note.id = 43;
+    st.note_badge(&note);
+    st.active = 21;
+    st.cfg.alerts.muted.push(note.aumid.clone());
+    st.note_badge(&note);
+    assert_eq!(st.badges.len(), 1);
 }

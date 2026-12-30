@@ -139,6 +139,7 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    Badged(Box<Drawn>, usize),
     /// The mark of Start.
     Mark,
 }
@@ -148,6 +149,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Badged(a,x), Drawn::Badged(b,y)) => a == b && x == y,
             (Drawn::Mark, Drawn::Mark) => true,
             _ => false,
         }
@@ -409,6 +411,17 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
+        Drawn::Badged(icon, count) => {
+            draw_sprite(p, c, icon, r.inset(4.0, 4.0));
+            let size = if *count == 0 { 9.0 } else { 15.0 };
+            let b = rect(r.right() - size - 1.0, r.y + 1.0, size, size);
+            p.circle(b.cx(), b.cy(), size * 0.5 + 1.0, c.solid);
+            p.circle(b.cx(), b.cy(), size * 0.5, smooth_core::color::rgb(0xd62848));
+            if *count > 0 {
+                let label = if *count > 9 { "9+".to_string() } else { count.to_string() };
+                p.text(&label, b, Ui::style(if *count > 9 { 9.0 } else { 10.5 }, 700, Color::WHITE, Align::Center));
+            }
+        }
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         // Four drops around a point.
         Drawn::Mark => {

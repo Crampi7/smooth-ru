@@ -201,6 +201,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Quick(Quick::Tray),
             }
         }
+        "wifi-blocked" => { st.net.wifi = Some(true); st.net.blocked = true; What::Quick(Quick::Wifi) }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "mixer" | "mixer-empty" => {
@@ -213,6 +214,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "menu-greeting" => {
+            st.events.clear();
+            st.code = None;
+            st.track = None;
+            st.agents = None;
+            What::Menu(Menu::Bar(Some(Island::Pill)))
+        }
         "menu-cpu" => What::Menu(Menu::Bar(Some(Island::Cpu))),
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -605,6 +613,7 @@ pub(crate) fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> Sta
     }
     st.active = 21;
     st.attention.insert(61);
+    for id in 1..=3 { st.badges.insert(id, ids[4].clone()); }
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;
     let mut cover = vec![];

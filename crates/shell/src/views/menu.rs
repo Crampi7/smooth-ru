@@ -85,6 +85,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
         Menu::Bar(target) => {
+            use smooth_core::config::Island;
             let mut rows = vec![
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
@@ -94,6 +95,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ];
+            if *target == Some(Island::Pill) && st.cfg.look.greeting && matches!(st.pill(), Pill::Idle) {
+                let hide = Act::Set(std::rc::Rc::new(|cfg| cfg.look.greeting = false));
+                rows.insert(2, i(g::UNPIN, tr("Remove from the bar"), hide));
+            }
             if let Some(widget) = target.filter(|w| w.removable() && st.cfg.bar.order.contains(w)) {
                 let hide = Act::Set(std::rc::Rc::new(move |cfg| cfg.bar.order.retain(|w| *w != widget)));
                 rows.insert(2, i(g::UNPIN, tr("Remove from the bar"), hide));
@@ -195,4 +200,21 @@ fn remove_only_the_clicked_widget() {
             assert!(action.is_none());
         }
     }
+}
+
+#[test]
+fn greeting_can_be_hidden_without_removing_music() {
+    use smooth_core::config::Island;
+    let mut st = crate::render::demo(true, None, None);
+    st.events.clear();
+    st.code = None;
+    st.track = None;
+    st.agents = None;
+    let rows = items(&st, 1, &Menu::Bar(Some(Island::Pill)));
+    let hide = rows.into_iter().flatten().find_map(|r| match r.act { Act::Set(f) => Some(f), _ => None }).unwrap();
+    hide(&mut st.cfg);
+    assert!(!st.cfg.look.greeting);
+    assert!(st.cfg.bar.order.contains(&Island::Pill));
+    st.sound.yandex_browser = true;
+    assert!(matches!(st.pill(), Pill::Media));
 }

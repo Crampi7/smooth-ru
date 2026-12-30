@@ -39,6 +39,9 @@ impl App {
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
+            Act::Open(What::Quick(Quick::Wifi)) if self.st.net.blocked && self.st.net.wifi == Some(true) => {
+                if !self.system_wifi() { self.open(What::Quick(Quick::Wifi), Some(at.monitor), None); }
+            }
             Act::Open(w) => {
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
@@ -235,6 +238,7 @@ impl App {
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.st.badges.clear();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
@@ -485,6 +489,7 @@ impl App {
         if id != 0 {
             let _ = self.to.notes.send(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
+            self.st.badges.remove(&id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;

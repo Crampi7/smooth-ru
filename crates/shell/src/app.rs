@@ -873,9 +873,18 @@ impl App {
             self.screen_time();
             self.st.active = h;
             self.st.attention.remove(&h);
+            if let Some(app) = self.st.owner.get(&h) {
+                self.st.badges.retain(|_, id| id != app);
+            }
             self.dirty |= topic::APPS;
         }
         self.used.0 = self.st.owner.get(&h).cloned().unwrap_or_default();
+    }
+
+    pub fn system_wifi(&mut self) -> bool {
+        if self.run.hands_off || !util::open("ms-availablenetworks:") { return false; }
+        self.close(false);
+        true
     }
 
     pub fn message(&mut self, m: Msg) {
@@ -919,7 +928,11 @@ impl App {
             }
             Msg::Net(n) => {
                 if st.net != n {
+                    let denied = n.blocked && n.wifi == Some(true) && (!st.net.blocked || st.net.wifi != Some(true));
                     st.net = n;
+                    if denied && matches!(self.panel(), Some(What::Quick(Quick::Wifi))) {
+                        self.system_wifi();
+                    }
                     self.dirty |= topic::NET;
                 }
             }
@@ -1684,15 +1697,17 @@ impl App {
 
     fn notes(&mut self, e: notify::Event) {
         match e {
-            notify::Event::Denied => self.st.notes_denied = true,
+            notify::Event::Denied => { self.st.notes_denied = true; self.st.badges.clear(); }
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
+                self.st.badges.retain(|id, _| v.iter().any(|n| n.id == *id));
                 self.st.notes = v;
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
+                    if !self.quiet() { self.st.note_badge(&n); }
                     self.toast(n);
                 }
             }
@@ -1904,6 +1919,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if !now.alerts.badges || was.alerts.muted != now.alerts.muted {
+            self.st.badges.retain(|id, _| now.alerts.badges && self.st.notes.iter().any(|n| n.id == *id && !now.alerts.muted.contains(&n.aumid)));
+        }
         if !was.general.check_ru_releases && now.general.check_ru_releases {
             self.later(Tick::CheckRu, 0);
         }
