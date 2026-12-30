@@ -2048,3 +2048,37 @@ pub fn start(run: Run) -> Result<()> {
     App::new(run)?.main_loop();
     Ok(())
 }
+
+#[test]
+#[ignore = "interactive Windows desktop only: briefly show and restore desktop"]
+fn desktop_click_roundtrip() -> Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+    use crate::win::Button;
+    assert!(std::env::var_os("SMOOTH_TEST").is_some() && std::env::var_os("SMOOTH_HOME").is_some());
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
+    let _queue = unsafe { CreateDispatcherQueueController(DispatcherQueueOptions {
+        dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA
+    })? };
+    unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
+    let mut app = App::new(Run { trial: true, hands_off: true, standard_bar: false, screens: 1 })?;
+    app.refresh(topic::ALL);
+    let s = &app.screens[0];
+    let (h,x,y) = (s.input, s.m.w - (4.0 * s.scale).round() as i32, s.m.h - 20);
+    let before: Vec<_> = app.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).collect();
+    assert!(!before.is_empty(), "open a regular window before testing");
+    let click = |app: &mut App| {
+        app.input(Ev::Move(h,x,y));
+        app.input(Ev::Press(h,Button::Left,x,y));
+        assert!(matches!(app.grab, crate::input::Grab::Desktop(_)));
+        app.input(Ev::Release(h,Button::Left,x,y));
+        std::thread::sleep(Duration::from_millis(650));
+    };
+    click(&mut app);
+    let minimized: Vec<_> = before.into_iter().filter(|w| unsafe { IsIconic(util::hwnd(*w)).as_bool() }).collect();
+    click(&mut app);
+    let restored = minimized.iter().filter(|w| unsafe { !IsIconic(util::hwnd(**w)).as_bool() }).count();
+    println!("minimized {}, restored {}", minimized.len(), restored);
+    assert!(!minimized.is_empty());
+    assert_eq!(restored, minimized.len());
+    Ok(())
+}

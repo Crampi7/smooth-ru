@@ -250,6 +250,28 @@ fn mask_key() {
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
+/// Use the same desktop toggle as the physical shortcut. OURS keeps our
+/// Win-key handler from interpreting the injected release as a Start request.
+pub fn show_desktop() -> bool {
+    unsafe {
+        if [VK_LWIN, VK_RWIN, VK_CONTROL, VK_MENU, VK_SHIFT, VK_D].iter()
+            .any(|k| GetAsyncKeyState(k.0 as i32) < 0) {
+            return false;
+        }
+        let mut chord = [press(VK_LWIN, false), press(VK_D, false), press(VK_D, true), press(VK_LWIN, true)];
+        for i in [0, 3] {
+            chord[i].Anonymous.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        let size = size_of::<INPUT>() as i32;
+        let sent = SendInput(&chord, size);
+        if sent > 0 && sent < 4 {
+            // Complete only the missing releases, never send a second toggle.
+            SendInput(&chord[(sent as usize).max(2)..], size);
+        }
+        sent != 0
+    }
+}
+
 /// Press Ctrl+V for the user.
 pub fn paste() {
     unsafe {

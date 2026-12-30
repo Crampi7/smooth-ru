@@ -485,10 +485,12 @@ impl App {
                 if self.shown.panel.is_some() { self.close(false); }
                 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
                 use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
-                unsafe {
-                    if let Ok(shell) = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_ALL) {
-                        let _ = shell.ToggleDesktop();
-                    }
+                if !keys::show_desktop() {
+                    let result = unsafe {
+                        CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_ALL)
+                            .and_then(|shell| shell.ToggleDesktop())
+                    };
+                    if let Err(e) = result { eprintln!("ToggleDesktop: {e}"); }
                 }
             }
             Grab::Press { win, slot, place, label, button: b, x: px, y: py, .. } if win == h && b == button => {
